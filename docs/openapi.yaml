@@ -1,0 +1,200 @@
+
+openapi: 3.0.0
+
+info:
+  title: ChatCore API
+  description: API Documentation for ChatCore Live Messaging System
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:3000
+    description: Local Development Server
+
+tags:
+  - name: Authentication
+    description: User login and authentication
+  - name: Rooms
+    description: Chat room operations
+  - name: Messages
+    description: Room messages and history
+  - name: Direct Messages
+    description: Private messaging
+
+paths:
+  /api/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login to ChatCore
+      description: Authenticate a user using email and password.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  example: student@example.com
+                password:
+                  type: string
+                  format: password
+                  example: password123
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              example:
+                success: true
+                message: Login successful
+                token: example-token
+        '401':
+          description: Invalid email or password
+        '500':
+          description: Internal server error
+
+  /api/rooms:
+    get:
+      tags:
+        - Rooms
+      summary: Get all chat rooms
+      description: Retrieve all available ChatCore rooms.
+      responses:
+        '200':
+          description: Rooms retrieved successfully
+          content:
+            application/json:
+              example:
+                success: true
+                rooms:
+                  - id: 1
+                    name: General
+                  - id: 2
+                    name: Project Group
+        '500':
+          description: Internal server error
+
+    post:
+      tags:
+        - Rooms
+      summary: Create a new room
+      description: Create a chat room.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+              properties:
+                name:
+                  type: string
+                  example: Project Group
+      responses:
+        '201':
+          description: Room created successfully
+        '400':
+          description: Invalid room details
+        '500':
+          description: Internal server error
+
+  /api/rooms/{roomId}/messages:
+    get:
+      tags:
+        - Messages
+      summary: Get room message history
+      description: Retrieve messages from a specific room.
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 1
+      responses:
+        '200':
+          description: Messages retrieved successfully
+          content:
+            application/json:
+              example:
+                success: true
+                messages:
+                  - id: 1
+                    sender: Iman
+                    message: Hello everyone
+        '404':
+          description: Room not found
+        '500':
+          description: Internal server error
+
+    post:
+      tags:
+        - Messages
+      summary: Send a message to a room
+      description: Send a new message to a specific room.
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: integer
+          example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - message
+              properties:
+                message:
+                  type: string
+                  example: Hello everyone
+      responses:
+        '201':
+          description: Message sent successfully
+        '400':
+          description: Invalid message
+        '404':
+          description: Room not found
+        '500':
+          description: Internal server error
+
+  /api/messages/direct:
+    post:
+      tags:
+        - Direct Messages
+      summary: Send a direct message
+      description: Send a private message to another user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - receiverId
+                - message
+              properties:
+                receiverId:
+                  type: integer
+                  example: 2
+                message:
+                  type: string
+                  example: Hello, how are you?
+      responses:
+        '201':
+          description: Direct message sent successfully
+        '400':
+          description: Invalid message details
+        '401':
+          description: Unauthorized
+        '500':
+          description: Internal server error
