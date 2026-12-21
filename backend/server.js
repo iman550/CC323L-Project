@@ -1,14 +1,15 @@
+require("dotenv").config();
+
 const express = require("express");
 const Database = require("better-sqlite3");
 const path = require("path");
+const { sendToCore } = require("./coreClient");
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 
-// Read JSON request data
 app.use(express.json());
 
-// Connect to existing ChatCore database
 const dbPath = path.join(__dirname, "..", "chatcore.db");
 const db = new Database(dbPath);
 
@@ -34,7 +35,10 @@ app.get("/api/rooms/:roomId/messages", (req, res) => {
     const roomId = Number(req.params.roomId);
 
     if (!Number.isInteger(roomId) || roomId <= 0) {
-        return res.status(400).json({ error: "Invalid room ID" });
+        return res.status(400).json({
+            ok: false,
+            error: "Invalid room ID"
+        });
     }
 
     const room = db.prepare(
@@ -42,7 +46,10 @@ app.get("/api/rooms/:roomId/messages", (req, res) => {
     ).get(roomId);
 
     if (!room) {
-        return res.status(404).json({ error: "Room not found" });
+        return res.status(404).json({
+            ok: false,
+            error: "Room not found"
+        });
     }
 
     const messages = db.prepare(`
@@ -57,52 +64,93 @@ app.get("/api/rooms/:roomId/messages", (req, res) => {
     res.json(messages);
 });
 
-// Send a message to a room
-app.post("/api/rooms/:roomId/messages", (req, res) => {
+// Send message through API to C Core
+app.post("/api/rooms/:roomId/messages", async (req, res) => {
     const roomId = Number(req.params.roomId);
-    const { senderId, body } = req.body;
+    const { nick, message } = req.body || {};
 
     if (!Number.isInteger(roomId) || roomId <= 0) {
-        return res.status(400).json({ error: "Invalid room ID" });
+        return res.status(400).json({
+            ok: false,
+            error: "Invalid room ID"
+        });
     }
 
-    if (!Number.isInteger(senderId) || senderId <= 0 ||
-        typeof body !== "string" || !body.trim()) {
+    if (
+        typeof nick !== "string" ||
+        !/^[a-zA-Z0-9_]{1,20}$/.test(nick) ||
+        typeof message !== "string" ||
+        !message.trim() ||
+        message.length > 500 ||
+        /[\r\n]/.test(message)
+    ) {
         return res.status(400).json({
-            error: "Valid senderId and message body are required"
+            ok: false,
+            error: "Valid nick and message are required"
         });
     }
 
     const room = db.prepare(
-        "SELECT id FROM rooms WHERE id = ?"
+        "SELECT id, name FROM rooms WHERE id = ?"
     ).get(roomId);
 
     if (!room) {
-        return res.status(404).json({ error: "Room not found" });
+        return res.status(404).json({
+            ok: false,
+            error: "Room not found"
+        });
     }
 
-    const user = db.prepare(
-        "SELECT id FROM users WHERE id = ?"
-    ).get(senderId);
+    const commands =
+        `NICK ${nick}\n` +
+        `JOIN ${room.name}\n` +
+        `MSG ${message.trim()}\n`;
 
-    if (!user) {
-        return res.status(404).json({ error: "User not found" });
+    try {
+        const responses = await sendToCore(commands);
+
+        res.status(200).json({
+            ok: true,
+            data: {
+                room: room.name,
+                nick: nick,
+                message: message.trim(),
+                core: { accepted: true },
+                responses: responses
+            }
+        });
+    } catch (error) {
+        if (error.code === "CORE_TIMEOUT") {
+            return res.status(504).json({
+                ok: false,
+                error: "Core response timeout"
+            });
+        }
+
+        if (error.code === "CORE_UNAVAILABLE" ||
+            error.code === "CORE_CLOSED") {
+            return res.status(503).json({
+                ok: false,
+                error: "Core service unavailable"
+            });
+        }
+
+        if (error.code === "CORE_REJECTED") {
+            return res.status(422).json({
+                ok: false,
+                error: "Core rejected the request"
+            });
+        }
+
+        console.error("Unexpected API error:", error.message);
+
+        return res.status(500).json({
+            ok: false,
+            error: "Internal server error"
+        });
     }
-
-    const result = db.prepare(
-        "INSERT INTO messages (room_id, sender_id, body) VALUES (?, ?, ?)"
-    ).run(roomId, senderId, body.trim());
-
-    const message = db.prepare(`
-        SELECT m.id, m.room_id, m.sender_id,
-               u.username, m.body, m.sent_at
-        FROM messages m
-        JOIN users u ON u.id = m.sender_id
-        WHERE m.id = ?
-    `).get(result.lastInsertRowid);
-
-    res.status(201).json(message);
 });
+
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`ChatCore API running on port ${PORT}`);
 });

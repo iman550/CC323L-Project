@@ -4,3 +4,6 @@ Sprint1/os_core
 chatcore.db
 backend/node_modules/
 
+
+backend/.env
+D3/chatcore_core
