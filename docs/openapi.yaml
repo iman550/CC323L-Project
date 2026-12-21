@@ -4,7 +4,7 @@ openapi: 3.0.0
 info:
   title: ChatCore API
   description: API Documentation for ChatCore Live Messaging System
-  version: 1.0.0
+  version: 2.0.0
 
 servers:
   - url: http://localhost:3000
@@ -12,21 +12,18 @@ servers:
 
 tags:
   - name: Authentication
-    description: User login and authentication
+    description: User registration and login
   - name: Rooms
     description: Chat room operations
   - name: Messages
     description: Room messages and history
-  - name: Direct Messages
-    description: Private messaging
 
 paths:
-  /api/auth/login:
+  /api/register:
     post:
       tags:
         - Authentication
-      summary: Login to ChatCore
-      description: Authenticate a user using email and password.
+      summary: Register a new user
       requestBody:
         required: true
         content:
@@ -34,27 +31,54 @@ paths:
             schema:
               type: object
               required:
-                - email
+                - username
                 - password
               properties:
-                email:
+                username:
                   type: string
-                  example: student@example.com
+                  example: iman_test
                 password:
                   type: string
                   format: password
-                  example: password123
+                  example: example123
+      responses:
+        '201':
+          description: User registered successfully
+        '400':
+          description: Invalid registration details
+        '409':
+          description: Username already exists
+        '500':
+          description: Internal server error
+
+  /api/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login to ChatCore
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - password
+              properties:
+                username:
+                  type: string
+                  example: iman_test
+                password:
+                  type: string
+                  format: password
       responses:
         '200':
-          description: Login successful
-          content:
-            application/json:
-              example:
-                success: true
-                message: Login successful
-                token: example-token
+          description: Login successful with JWT token
+        '400':
+          description: Invalid login details
         '401':
-          description: Invalid email or password
+          description: Invalid username or password
         '500':
           description: Internal server error
 
@@ -63,44 +87,9 @@ paths:
       tags:
         - Rooms
       summary: Get all chat rooms
-      description: Retrieve all available ChatCore rooms.
       responses:
         '200':
           description: Rooms retrieved successfully
-          content:
-            application/json:
-              example:
-                success: true
-                rooms:
-                  - id: 1
-                    name: General
-                  - id: 2
-                    name: Project Group
-        '500':
-          description: Internal server error
-
-    post:
-      tags:
-        - Rooms
-      summary: Create a new room
-      description: Create a chat room.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - name
-              properties:
-                name:
-                  type: string
-                  example: Project Group
-      responses:
-        '201':
-          description: Room created successfully
-        '400':
-          description: Invalid room details
         '500':
           description: Internal server error
 
@@ -109,25 +98,17 @@ paths:
       tags:
         - Messages
       summary: Get room message history
-      description: Retrieve messages from a specific room.
       parameters:
         - name: roomId
           in: path
           required: true
           schema:
             type: integer
-          example: 1
       responses:
         '200':
           description: Messages retrieved successfully
-          content:
-            application/json:
-              example:
-                success: true
-                messages:
-                  - id: 1
-                    sender: Iman
-                    message: Hello everyone
+        '400':
+          description: Invalid room ID
         '404':
           description: Room not found
         '500':
@@ -136,15 +117,16 @@ paths:
     post:
       tags:
         - Messages
-      summary: Send a message to a room
-      description: Send a new message to a specific room.
+      summary: Send an authenticated message
+      description: Sends a message through the backend to the TCP core and saves it in SQLite.
+      security:
+        - bearerAuth: []
       parameters:
         - name: roomId
           in: path
           required: true
           schema:
             type: integer
-          example: 1
       requestBody:
         required: true
         content:
@@ -156,45 +138,31 @@ paths:
               properties:
                 message:
                   type: string
+                  maxLength: 500
                   example: Hello everyone
       responses:
-        '201':
-          description: Message sent successfully
+        '200':
+          description: Message sent and saved successfully
         '400':
-          description: Invalid message
+          description: Invalid room ID or message
+        '401':
+          description: Authentication token required or invalid
+        '403':
+          description: User is not a member of this room
         '404':
           description: Room not found
+        '422':
+          description: Core rejected the request
         '500':
           description: Internal server error
+        '503':
+          description: Core service unavailable
+        '504':
+          description: Core response timeout
 
-  /api/messages/direct:
-    post:
-      tags:
-        - Direct Messages
-      summary: Send a direct message
-      description: Send a private message to another user.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - receiverId
-                - message
-              properties:
-                receiverId:
-                  type: integer
-                  example: 2
-                message:
-                  type: string
-                  example: Hello, how are you?
-      responses:
-        '201':
-          description: Direct message sent successfully
-        '400':
-          description: Invalid message details
-        '401':
-          description: Unauthorized
-        '500':
-          description: Internal server error
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
