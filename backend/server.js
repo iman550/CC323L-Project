@@ -64,16 +64,13 @@ app.get("/api/rooms/:roomId/messages", (req, res) => {
     res.json(messages);
 });
 
-// Send message through API to C Core
+// Send message through API to C Core and save it in SQLite
 app.post("/api/rooms/:roomId/messages", async (req, res) => {
     const roomId = Number(req.params.roomId);
     const { nick, message } = req.body || {};
 
     if (!Number.isInteger(roomId) || roomId <= 0) {
-        return res.status(400).json({
-            ok: false,
-            error: "Invalid room ID"
-        });
+        return res.status(400).json({ ok: false, error: "Invalid room ID" });
     }
 
     if (
@@ -95,58 +92,75 @@ app.post("/api/rooms/:roomId/messages", async (req, res) => {
     ).get(roomId);
 
     if (!room) {
-        return res.status(404).json({
+        return res.status(404).json({ ok: false, error: "Room not found" });
+    }
+
+    const user = db.prepare(
+        "SELECT id FROM users WHERE username = ?"
+    ).get(nick);
+
+    if (!user) {
+        return res.status(401).json({ ok: false, error: "Unknown user" });
+    }
+
+    const member = db.prepare(
+        "SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?"
+    ).get(roomId, user.id);
+
+    if (!member) {
+        return res.status(403).json({
             ok: false,
-            error: "Room not found"
+            error: "User is not a member of this room"
         });
     }
 
+    const cleanMessage = message.trim();
     const commands =
         `NICK ${nick}\n` +
         `JOIN ${room.name}\n` +
-        `MSG ${message.trim()}\n`;
+        `MSG ${cleanMessage}\n`;
 
     try {
         const responses = await sendToCore(commands);
 
+        const result = db.prepare(
+            "INSERT INTO messages (room_id, sender_id, body) VALUES (?, ?, ?)"
+        ).run(roomId, user.id, cleanMessage);
+
         res.status(200).json({
             ok: true,
             data: {
+                messageId: Number(result.lastInsertRowid),
                 room: room.name,
-                nick: nick,
-                message: message.trim(),
+                nick,
+                message: cleanMessage,
                 core: { accepted: true },
-                responses: responses
+                responses
             }
         });
     } catch (error) {
         if (error.code === "CORE_TIMEOUT") {
             return res.status(504).json({
-                ok: false,
-                error: "Core response timeout"
+                ok: false, error: "Core response timeout"
             });
         }
 
         if (error.code === "CORE_UNAVAILABLE" ||
             error.code === "CORE_CLOSED") {
             return res.status(503).json({
-                ok: false,
-                error: "Core service unavailable"
+                ok: false, error: "Core service unavailable"
             });
         }
 
         if (error.code === "CORE_REJECTED") {
             return res.status(422).json({
-                ok: false,
-                error: "Core rejected the request"
+                ok: false, error: "Core rejected the request"
             });
         }
 
         console.error("Unexpected API error:", error.message);
-
         return res.status(500).json({
-            ok: false,
-            error: "Internal server error"
+            ok: false, error: "Internal server error"
         });
     }
 });
